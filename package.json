@@ -42,5 +42,10 @@
   "devDependencies": {
     "@types/node": "22.20.1",
     "typescript": "5.9.3"
+  },
+  "dotrino": {
+    "site": "telegram-bot",
+    "dist": "web",
+    "build": "true"
   }
 }
