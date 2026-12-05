@@ -1,69 +1,64 @@
-# Publica dotrino-telegram-claude-bot DESDE CI, no desde el portátil de nadie.
+# EL PUENTE A NPM. No compila nada: reenvía a npmjs lo que ya publicó dotrino-forge.
 #
-# Sin ningún token: npm cambia un credencial efímero por la identidad OIDC de esta
-# ejecución (publicación de confianza), y firma la procedencia él solo. La confianza se
-# declara en npmjs.com, por paquete: repo `imdotrino/dotrino-telegram-claude-bot` y workflow `release.yml`.
-# **El nombre de este archivo tiene que coincidir exacto** — si se renombra, hay que
-# cambiarlo también allí o la publicación se cae.
+# Lo oficial sale de la forja (dotrino-forge/ci/release.sh): pruebas, npm pack, firma con la llave
+# de AWS KMS y el espejo dotrino-deps. npm es una copia (dueño, 2026-12-05). Este workflow existe
+# solo porque npm no acepta publicar sin token desde fuera de GitHub Actions o GitLab, y desde
+# enero de 2027 un token ya no publica solo.
 #
-# Y un SBOM por release, que el CRA da por supuesto y npm no aloja (CUMPLIMIENTO.md §2).
+# Qué hace, con el mismo tag v* que llegó a la forja:
+#   1. espera a que la versión esté en el espejo
+#   2. la comprueba con @dotrino/update (verify-npm): medida de la release y firma de la forja
+#   3. publica en npm ESE archivo, con la publicación de confianza (OIDC, sin token)
+# Si GitHub deja de estar, se para la copia de npm; lo oficial sigue.
+#
+# El nombre del archivo tiene que ser release.yml: es el que npmjs tiene declarado como de
+# confianza para cada paquete. Copia canónica en dotrino-forge/github/release.yml: no se edita
+# en cada repo, se vuelve a copiar (dotrino-forge/bin/install-bridge.sh).
 name: Release
 
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
-  contents: write      # crear la release y subirle el SBOM
-  id-token: write      # OIDC: la publicación de confianza y la atestación
-  attestations: write
+  contents: read
+  id-token: write      # OIDC: la publicación de confianza de npm
 
 jobs:
-  release:
+  npm-bridge:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          # La publicación de confianza pide Node ≥22.14 y npm ≥11.5.1, y Node 22 trae
-          # npm 10: por eso el paso siguiente lo sube. NO se fija una versión exacta —
-          # npm 12 exige `^22.22.2`, así que un pin en 22.14 deja el `npm i -g` sin poder
-          # instalarse (pasó en dotrino-vault).
           node-version: 22
-          cache: npm
           registry-url: https://registry.npmjs.org
-
+      # La publicación de confianza pide npm ≥ 11.5.1; Node 22 trae npm 10.
       - run: npm i -g npm@latest
-      - run: npm ci
-      # Los tipos, en modo estricto: lo que no pasa tsc no se publica.
-      - run: npm run type-check
-      # El registro de compatibilidad (dotrino-roadmap, CONVENCIONES §14): nada instalado en
-      # una versión marcada rota ni por debajo de lo que exige la ficha. Con @latest, que trae
-      # la lista de rotas más nueva. Va antes de publicar: aquí sí frena.
-      - run: npx --yes @dotrino/roadmap@latest check
 
-      # SIN PRUEBAS. `dotrino-telegram-claude-bot` no tiene script `test`, y se dice aquí en vez de
-      # simular que sí: publicar sin red es una decisión, no un descuido. Es deuda.
-      - run: echo "::warning::este paquete se publica SIN pruebas"
-
-      - name: SBOM (CycloneDX)
+      - name: Esperar a la forja y comprobar
+        id: verify
         run: |
-          npx --yes @cyclonedx/cyclonedx-npm@latest \
-            --omit dev --output-format JSON \
-            --output-file "sbom-$(node -p "require('./package.json').version").cdx.json"
+          PKG=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          [ "v$VERSION" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME is not v$VERSION"; exit 1; }
+          # @dotrino/update trae el comando: se usa el suyo.
+          if [ "$PKG" = "@dotrino/update" ]; then CLI="node bin/cli.js"; else CLI="npx --yes @dotrino/update@latest"; fi
+          for i in $(seq 1 80); do
+            set +e; FILE=$($CLI verify-npm "$PKG" "$VERSION" --repo "$GITHUB_REPOSITORY"); code=$?; set -e
+            [ $code = 0 ] && break
+            [ $code = 3 ] || exit 1          # no cuadra: no se publica
+            echo "not in the mirror yet ($i/80)"; sleep 30
+          done
+          [ -n "${FILE:-}" ] || { echo "the forge did not publish $PKG@$VERSION in 40 min"; exit 1; }
+          echo "pkg=$PKG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "file=$FILE" >> "$GITHUB_OUTPUT"
 
-      - name: Atestiguar el SBOM
-        uses: actions/attest-build-provenance@v1
-        with:
-          subject-path: 'sbom-*.cdx.json'
-
-      # La procedencia sale sola: npm la genera y la firma, sin `--provenance`.
-      - name: Publicar en npm
-        run: npm publish --access public
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: 'sbom-*.cdx.json'
-          generate_release_notes: true
+      - name: Publicar en npm ESE archivo
+        run: |
+          if npm view "${{ steps.verify.outputs.pkg }}@${{ steps.verify.outputs.version }}" version >/dev/null 2>&1; then
+            echo "npm already has it"; exit 0
+          fi
+          npm publish "./${{ steps.verify.outputs.file }}" --access public
