@@ -5,7 +5,8 @@
 # solo porque npm no acepta publicar sin token desde fuera de GitHub Actions o GitLab, y desde
 # enero de 2027 un token ya no publica solo.
 #
-# Qué hace, con el mismo tag v* que llegó a la forja:
+# Qué hace, con el mismo tag que llegó a la forja (qué paquete publica cada tag lo dice
+# dotrino.release del repo, leído con `dotrino-update release-config`, igual que la forja):
 #   1. espera a que la versión esté en el espejo
 #   2. la comprueba con @dotrino/update (verify-npm): medida de la release y firma de la forja
 #   3. publica en npm ESE archivo, con la publicación de confianza (OIDC, sin token)
@@ -18,7 +19,7 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['*']        # qué tags publican lo dice dotrino.release del repo (release-config)
 
 permissions:
   contents: read
@@ -40,13 +41,17 @@ jobs:
       - name: Esperar a la forja y comprobar
         id: verify
         run: |
-          PKG=$(node -p "require('./package.json').name")
-          VERSION=$(node -p "require('./package.json').version")
-          [ "v$VERSION" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME is not v$VERSION"; exit 1; }
-          # @dotrino/update trae el comando: se usa el suyo.
-          if [ "$PKG" = "@dotrino/update" ]; then CLI="node bin/cli.js"; else CLI="npx --yes @dotrino/update@latest"; fi
+          TAG="$GITHUB_REF_NAME"
+          # @dotrino/update trae los comandos: el repo dotrino-update usa el suyo.
+          if [ "${GITHUB_REPOSITORY#*/}" = dotrino-update ]; then CLI="node bin/cli.js"; else CLI="npx --yes @dotrino/update@latest"; fi
+          # Qué paquete publica este tag: la misma respuesta que usa la forja.
+          set +e; CFG=$($CLI release-config "$TAG"); rc=$?; set -e
+          if [ $rc = 3 ]; then echo "$TAG is not a release tag: nothing to publish"; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          [ $rc = 0 ] || exit 1
+          PKG=$(node -p "JSON.parse(process.argv[1]).name" "$CFG")
+          VERSION=$(node -p "JSON.parse(process.argv[1]).version" "$CFG")
           for i in $(seq 1 80); do
-            set +e; FILE=$($CLI verify-npm "$PKG" "$VERSION" --repo "$GITHUB_REPOSITORY"); code=$?; set -e
+            set +e; FILE=$($CLI verify-npm "$PKG" "$VERSION" --repo "$GITHUB_REPOSITORY" --tag "$TAG"); code=$?; set -e
             [ $code = 0 ] && break
             [ $code = 3 ] || exit 1          # no cuadra: no se publica
             echo "not in the mirror yet ($i/80)"; sleep 30
@@ -57,6 +62,7 @@ jobs:
           echo "file=$FILE" >> "$GITHUB_OUTPUT"
 
       - name: Publicar en npm ESE archivo
+        if: steps.verify.outputs.skip != '1'
         run: |
           if npm view "${{ steps.verify.outputs.pkg }}@${{ steps.verify.outputs.version }}" version >/dev/null 2>&1; then
             echo "npm already has it"; exit 0
