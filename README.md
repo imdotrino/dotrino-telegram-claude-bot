@@ -4,7 +4,7 @@
 
 Un bot de **Telegram que conversa con [Claude](https://claude.com/claude-code)** (con
 **memoria** de sesión), corriendo en **tu** máquina y expuesto al mundo con
-[`@dotrino/tunnel`](https://www.npmjs.com/package/@dotrino/tunnel) — **sin abrir puertos
+`@dotrino/tunnel` — **sin abrir puertos
 ni configurar el router**. Solo responde al **usuario autorizado**.
 
 Cada mensaje de Telegram dispara `claude -p` en la carpeta que elijas, con la conversación
@@ -31,6 +31,12 @@ encadenada (memoria). Útil como asistente personal de Claude desde el teléfono
 > va al registro. Se ve como **una máquina con un núcleo comido por `npm exec
 > dotrino-telegram-claude-bot@latest`**, y el bot ni siquiera llegó a arrancar. Pasó el
 > 2026-09-10.
+
+Los paquetes `@dotrino/*` no están en npmjs: salen del registro de Dotrino. Díselo a npm una vez por máquina:
+
+```bash
+npm config set @dotrino:registry https://dotrino-deps.s3.amazonaws.com/npm/
+```
 
 ```sh
 # 1) crea un bot con @BotFather y copia el token

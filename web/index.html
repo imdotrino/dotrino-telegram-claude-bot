@@ -133,7 +133,8 @@
       <li>Create a bot with <a href="https://t.me/BotFather">@BotFather</a> and copy the token.</li>
       <li>Prepare an <code>.env</code> file (see the example below) and point the bot to it:</li>
     </ol>
-    <pre><code>npx @dotrino/telegram-bot@latest ./mi-bot.env</code></pre>
+    <pre><code>npm config set @dotrino:registry https://dotrino-deps.s3.amazonaws.com/npm/   # una vez por máquina
+npx @dotrino/telegram-bot@latest ./mi-bot.env</code></pre>
     <p data-lang="es">Formas equivalentes:</p>
     <p data-lang="en">Equivalent forms:</p>
     <pre><code>npx @dotrino/telegram-bot@latest --env /ruta/mi-bot.env
@@ -192,7 +193,6 @@ pm2 save &amp;&amp; pm2 startup</code></pre>
   </section>
 
   <section style="text-align:center; margin-top:32px">
-    <a class="cta" href="https://www.npmjs.com/package/@dotrino/telegram-bot">npm</a>
     <a class="cta ghost" href="https://github.com/imdotrino/dotrino-telegram-claude-bot">GitHub</a>
     <a class="cta ghost" href="https://dotrino.com/">Dotrino</a>
   </section>
